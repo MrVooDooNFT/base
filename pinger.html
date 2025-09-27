@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Base Pinger (MetaMask)</title></head>
+<body>
+  <h3>Base: Clone × Ping (MetaMask)</h3>
+  <p>Factory: <b>0x5275843535b14be43012f410773a0c3456d8803d</b></p>
+  <button id="connect">Connect Wallet</button><br><br>
+  Clones: <input id="clones" type="number" value="10" style="width:60px">
+  Pings/Clone: <input id="pings" type="number" value="10" style="width:60px"><br><br>
+  <button id="start">Start</button>
+  <pre id="log" style="white-space:pre-wrap;background:#f7f7f7;padding:10px;height:400px;overflow:auto"></pre>
+
+<script type="module">
+import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@6.9.2/dist/ethers.esm.min.js";
+const log = (s)=>{ document.getElementById('log').textContent += s + "\n"; document.getElementById('log').scrollTop = 1e9; }
+
+const FACTORY_ADDR = "0x5275843535b14be43012f410773a0c3456d8803d";
+const FACTORY_ABI = [
+  "event Cloned(address indexed addr)",
+  "function createClone() returns (address)"
+];
+const PING_ABI = [
+  "function ping()",
+  "function counter() view returns (uint256)"
+];
+
+let signer;
+
+document.getElementById('connect').onclick = async () => {
+  if (!window.ethereum) { alert("MetaMask yok!"); return; }
+  await window.ethereum.request({ method: 'eth_requestAccounts' });
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  signer = await provider.getSigner();
+  log("Wallet connected: " + await signer.getAddress());
+};
+
+document.getElementById('start').onclick = async () => {
+  try {
+    if (!signer) return alert("Önce Connect Wallet butonuna bas.");
+    const CL = Number(document.getElementById('clones').value || 10);
+    const P = Number(document.getElementById('pings').value || 10);
+
+    const factory = new ethers.Contract(FACTORY_ADDR, FACTORY_ABI, signer);
+
+    for (let c=1;c<=CL;c++){
+      log(`Creating clone ${c}/${CL}...`);
+      const tx = await factory.createClone();
+      log(` createClone tx: https://basescan.org/tx/${tx.hash}`);
+      const rec = await tx.wait();
+      const iface = new ethers.Interface(FACTORY_ABI);
+      let cloneAddr = null;
+      for (const l of rec.logs) {
+        try { const p = iface.parseLog(l); if (p.name==='Cloned'){ cloneAddr = p.args.addr; break; } } catch(e){}
+      }
+      if (!cloneAddr) { log(' Cloned event not found; aborting.'); return; }
+      log(' Clone: ' + cloneAddr);
+
+      const pinger = new ethers.Contract(cloneAddr, PING_ABI, signer);
+      for (let i=1;i<=P;i++){
+        log(`  ping ${i}/${P}...`);
+        const tx2 = await pinger.ping();
+        log(`   ping tx: https://basescan.org/tx/${tx2.hash}`);
+        await tx2.wait();
+        log(`   mined`);
+        await new Promise(r=>setTimeout(r,300));
+      }
+      await new Promise(r=>setTimeout(r,800));
+    }
+    log('Done.');
+  } catch(e){
+    console.error(e);
+    log('Hata: ' + (e?.message||e));
+  }
+}
+</script>
+</body>
+</html>
